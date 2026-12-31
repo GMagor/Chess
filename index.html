@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Living chess</title>
+<meta name="claude:search" content="A full 3D chess game where every piece is a sculpted medieval character: bearded king, queen in a gown, bishop with a crosier, mounted knight, castle guardian and spearmen. Captures play out as animated duels on a marble board in a mountain castle. Play on the 3D board or on a flat 2D board beside it, fixed or turning to face the player to move; every move shows on both. Play a friend on one screen or the computer at five levels. Also known as battle chess or animated chess.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700&family=Grenze+Gotisch:wght@600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f6eedd;--soft:#d3c4ae;--wine:#3a141b;--deep:#260c12;--gold:#e3b04b;--line:rgba(227,176,75,.38);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#6f8fa6;color:var(--ink);font:500 17px/1.4 "Alegreya Sans",system-ui,sans-serif;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+h1,h2{font:600 46px/1 "Grenze Gotisch",Georgia,serif;margin:0;text-wrap:balance}
+[hidden]{display:none!important}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="cv" tabindex="0" aria-label="Chess board. Arrow keys move the cursor, Enter picks up and places a piece."></canvas>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:calc(10px + var(--st)) 12px calc(10px + var(--sb));transition:opacity .3s}
+#hud.quiet>*{opacity:0;pointer-events:none}
+#topb,#bar{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;transition:opacity .3s}
+#stat{background:var(--deep);border-radius:6px;padding:7px 14px 8px;max-width:70%}
+#stat b{display:block;font-size:19px;line-height:1.2}
+#cap{font-size:15px;color:var(--soft);line-height:1.25;letter-spacing:.02em}
+#cap:empty{display:none}
+#bar{align-self:center;background:var(--deep);border-radius:8px;padding:4px;gap:2px;pointer-events:auto;max-width:100%}
+#bar button{white-space:nowrap;padding:5px 10px 4px;border-radius:5px;font-size:14px;line-height:1.1;display:grid;justify-items:center;gap:3px;flex:1 1 auto}
+#bar svg,#menu svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#bar button:hover{background:var(--wine)}#bar button[aria-pressed=false]:not(#moves){color:#a08d7c}#bar button:disabled{opacity:.4}
+#menu{pointer-events:auto;background:var(--deep);border-radius:6px;width:48px;height:48px;display:grid;place-items:center}
+#log{position:fixed;right:12px;top:calc(68px + var(--st));bottom:calc(82px + var(--sb));width:min(230px,60vw);background:var(--deep);border-radius:8px;padding:12px 14px;overflow-y:auto;user-select:text;-webkit-user-select:text}
+#log ol{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:2.2em 1fr 1fr;row-gap:4px;font-variant-numeric:tabular-nums}
+#log i{color:var(--soft);font-style:normal}
+#skip{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + var(--sb));background:var(--deep);border-radius:6px;padding:6px 18px}
+</style>
+<div id="hud" hidden>
+  <div id="topb"><div id="stat" role="status" aria-live="polite"><b id="turn">White to move</b><span id="cap"></span></div>
+  <button id="menu" aria-label="New game and settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
+  <div id="bar">
+    <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg>Undo</button>
+    <button id="view"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 3v4.5h-4.5"/></svg>View</button>
+    <button id="fight" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="m5 4 11 11M19 4 8 15M4 14l6 6M20 14l-6 6M5.500 18.500 3 21M18.500 18.500 21 21"/></svg><span id="fl">Battles on</span></button>
+    <button id="two" aria-label="Show the flat 2D board" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM12 4v16M4 12h16"/></svg>2D</button>
+    <button id="flip" aria-pressed="false" aria-label="Turn the 2D board to the player to move"><svg viewBox="0 0 24 24"><path d="M8 4v16M4.5 7.5 8 4l3.500 3.500M16 20V4M12.500 16.500 16 20l3.500-3.500"/></svg><span id="fll">Flip off</span></button>
+    <button id="snd" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg>Sound</button>
+    <button id="link" hidden aria-label="The other phone"><svg viewBox="0 0 24 24"><path d="M3 4h7v16H3zM14 4h7v16h-7zM6 17h1M17 17h1"/></svg><span id="lkl">Phone</span></button>
+    <button id="moves" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Moves</button>
+  </div>
+</div>
+<style>
+body.flat #hud{padding:0;display:block}
+body.flat #topb{position:fixed;left:var(--vx);top:var(--vy);width:var(--vw);padding:calc(8px + var(--st)) 8px 0}
+body.flat #stat{padding:4px 12px 5px}body.flat #stat b{font-size:17px}
+body.flat #bar{position:fixed;left:var(--bx);width:var(--bw);top:var(--by);justify-content:center;background:none;padding:2px}
+body.flat #bar button{padding:5px 2px 4px}@media(max-width:420px){body.flat #bar button{font-size:13px}}
+body.flat #hud.quiet #bar{opacity:1;pointer-events:auto}
+body.flat #skip{left:calc(var(--vx) + var(--vw)/2);bottom:auto;top:calc(var(--vy) + var(--vh) - 54px)}
+body.flat #log{right:auto;left:calc(var(--vx) + var(--vw) - min(230px,60vw) - 8px);top:calc(var(--vy) + 62px + var(--st));bottom:auto;max-height:calc(var(--vh) - 74px)}
+body.flat{background:var(--deep)}
+#flat{position:fixed;left:var(--fx);top:var(--fy);width:var(--fs);height:var(--fs);touch-action:none;cursor:pointer;outline:0}
+#flat:focus-visible{outline:3px solid var(--gold)}
+#flat div{position:absolute;left:0;top:0;width:12.5%;height:12.5%}
+.sq{background:#e9dcc0;color:#7b4a43}.sq.d{background:#a9675c;color:#f3e6cc}
+.sq::before{content:attr(data-r);position:absolute;left:3px;top:1px;font-size:13px;line-height:1.1;font-weight:700}
+.sq::after{content:attr(data-f);position:absolute;right:3px;bottom:1px;font-size:13px;line-height:1.1;font-weight:700}
+.sq.last{background:#e6c766}.sq.d.last{background:#c9973a}
+.sq.can{box-shadow:inset 0 0 0 3px rgba(46,125,140,.55)}
+.sq.sel{background:#6fb7bd}.sq.chk{background:#e2403c}
+.sq.cur{box-shadow:inset 0 0 0 4px #fff}
+#flat .mk{pointer-events:none;z-index:3;display:none}
+#flat .mk.dot{display:block;background:radial-gradient(circle,#17616d 0 17%,transparent 18.5%)}
+#flat .mk.hit{display:block;background:radial-gradient(circle,transparent 57%,#c4141f 58.5% 68%,transparent 69.5%)}
+#flat .pc{z-index:2;transition:translate .22s ease-out;pointer-events:none}
+#flat.still .pc{transition:none}#flat .pc.drag{z-index:5;transition:none;scale:1.35}
+.pc svg{width:100%;height:100%;display:block;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.pc.w svg{fill:#fffaf0;stroke:#2a1216}.pc.b svg{fill:#2c1519;stroke:#170709}.pc.b .in{stroke:#f0dcc0}.pc .in{fill:none}
+</style>
+<div id="flat" hidden tabindex="0" role="application" aria-label="Flat chess board. Arrow keys move the cursor, Enter picks up and places a piece."></div>
+<div id="log" hidden><ol id="list"></ol></div>
+<button id="skip" hidden>Skip battle</button>
+
+<style>
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--deep);padding:22px max(20px,env(safe-area-inset-left,0px)) calc(20px + var(--sb));max-height:86%;overflow-y:auto;border-top:3px solid var(--gold)}
+.sheet>div{max-width:460px;margin:auto;display:grid;gap:14px}
+@media(min-width:760px){.sheet{left:36px;right:auto;bottom:auto;top:50%;transform:translateY(-50%);width:430px;border:0;border-left:3px solid var(--gold);padding:30px;max-height:94%}}
+.sheet p{margin:0;color:var(--soft)}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:6px}
+legend{padding:0;margin-bottom:6px;font-weight:700}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.seg button{background:var(--wine);border-radius:5px;padding:8px 4px;line-height:1.15}
+.seg button[aria-pressed=true]{background:var(--gold);color:#26100a;font-weight:700}
+#lv button{font-size:22px;font-weight:700}
+.go{background:#b3202c;color:#fff;font-weight:700;font-size:20px;border-radius:6px;padding:12px}
+.go:hover{background:#c62a37}
+.alt{border:1.500px solid var(--line);border-radius:6px;padding:9px}
+#load{height:6px;background:var(--wine);border-radius:3px;overflow:hidden}#load i{display:block;height:100%;width:0;background:var(--gold)}
+#pro .seg button{min-height:58px;font-size:18px}
+#mode button{font-size:15px}
+.jrow{display:flex;gap:8px}.jrow input{flex:1;font:700 20px/1 "Alegreya Sans",system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;background:var(--wine);color:var(--ink);border:1.5px solid var(--line);border-radius:6px;padding:8px 12px;min-height:44px;user-select:text;-webkit-user-select:text}.jrow button{padding:8px 18px}
+#qr{background:#fff;border-radius:8px;padding:10px;width:min(240px,64vw);margin:auto}#qr svg{display:block;width:100%;height:auto}
+#icode{font-size:24px;letter-spacing:.14em;color:var(--gold)}#ist{color:var(--ink);font-weight:700}#ist:empty{display:none}
+#lkl.on{color:#9fe39a}
+</style>
+<section class="sheet" id="start"><div>
+  <h1>Living chess</h1>
+  <div id="wait"><p id="wmsg">Calling the armies to the board</p><div id="load" style="margin-top:10px"><i></i></div><button class="alt" id="jback" hidden style="margin-top:14px;width:100%">Back to the menu</button></div>
+  <div id="opts" hidden style="display:grid;gap:14px">
+    <fieldset><legend>Who is playing?</legend><div class="seg" id="mode"><button data-v="ai">You and the computer</button><button data-v="two">Two players, one screen</button><button data-v="net">Two players, two phones</button></div></fieldset>
+    <fieldset class="ai"><legend>Computer level: <span id="lname">Squire</span></legend><div class="seg" id="lv"><button data-v="1" aria-label="Level 1">1</button><button data-v="2" aria-label="Level 2">2</button><button data-v="3" aria-label="Level 3">3</button><button data-v="4" aria-label="Level 4">4</button><button data-v="5" aria-label="Level 5">5</button></div><p id="ldesc"></p></fieldset>
+    <fieldset id="sidef"><legend>Your army</legend><div class="seg" id="side"><button data-v="1">White</button><button data-v="-1">Black</button><button data-v="0">Surprise me</button></div></fieldset>
+    <fieldset id="two2" hidden><legend>Flip the 2D board every turn?</legend><div class="seg" id="flipo"><button data-v="0">No, keep it fixed</button><button data-v="1">Yes, face the player</button></div></fieldset>
+    <fieldset id="netf" hidden><p id="ntxt">After you start, the other phone scans a code and plays the other army. Each phone shows the board from its own side.</p><legend style="margin:8px 0 6px">Got a code from a friend?</legend><div class="jrow"><input id="jc" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Game code"><button class="alt" id="jb">Join</button></div></fieldset>
+    <button class="go" id="go">Start the game</button><button class="alt" id="cont" hidden>Continue current game</button>
+  </div>
+</div></section>
+<section class="sheet" id="end" hidden><div><h2 id="etitle"></h2><p id="etext"></p><button class="go" id="again">Play again</button><button class="alt" id="look">Look at the board</button></div></section>
+<section class="sheet" id="inv" hidden><div><h2 id="ih">Invite a player</h2><p id="itext">On the other phone, scan this code with the camera. The game opens there with the other army.</p><div id="qr"></div><p id="ictext">Or open this page on the other phone, choose Two players, two phones, and type the code <b id="icode"></b></p><p id="ist" role="status" aria-live="polite"></p><button class="go" id="ido">Back to the board</button><button class="alt" id="ileave">Leave the phone game</button></div></section>
+<section class="sheet" id="pro" hidden><div><h2>Promote your pawn</h2><div class="seg"><button data-v="5">Queen</button><button data-v="4">Rook</button><button data-v="3">Bishop</button><button data-v="2">Knight</button></div></div></section>
+
+<script src="engine.js"></script>
+<script src="render.js"></script>
+<script src="rig.js"></script>
+<script src="peerjs.min.js"></script>
+<script src="qrcode.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
