@@ -196,13 +196,13 @@
   const myPid = () => { let p = ''; try { p = sessionStorage.getItem('living-chess-pid') || '' } catch (e) { } if (!p) { p = newGid(); try { sessionStorage.setItem('living-chess-pid', p) } catch (e) { } } return p };
   function tx(d) { if (NET.conn && NET.on) try { NET.conn.send(d) } catch (e) { } }
   const sendState = () => { if (NET.role === 'host') tx({ t: 'state', gid: S.gid, me: -S.me, moves: S.moves.slice() }) };
-  function netDrop(keepRole) { clearTimeout(NET.lostT); NET.lostT = 0; const c = NET.conn, p = NET.peer; NET.conn = NET.peer = null; NET.on = false; NET.inbound = null; if (c) try { c.close() } catch (e) { } if (p) try { p.destroy() } catch (e) { } if (!keepRole) NET.role = null }
+  function netDrop(keepRole) { clearTimeout(NET.lostT); clearTimeout(NET.slow); NET.lostT = 0; const c = NET.conn, p = NET.peer; NET.conn = NET.peer = null; NET.on = false; NET.inbound = null; if (c) try { c.close() } catch (e) { } if (p) try { p.destroy() } catch (e) { } if (!keepRole) NET.role = null }
   function netLeave() { NET.stop = true; netDrop(); S.net = null; S.gid = null; if (/^#join=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); save(); flipUi(); netStat() }
   function newNet(me) { S.me = me; S.gid = newGid(); S.mode = 'net'; updM(); begin([]); sendState(); netStat() }
   function netHost() {
     if (NET.role === 'host' && NET.peer) return; netDrop(); NET.role = 'host'; NET.stop = false; if (!S.net || !S.net.code) S.net = { role: 'host', code: mkCode() }; NET.code = S.net.code; save();
-    if (!window.Peer) return netStat('No internet connection, so the other phone cannot join.');
-    const pe = NET.peer = new Peer(PID(NET.code)); netStat('Getting the link ready…');
+    if (!Wire.able) return netStat('No internet connection, so the other phone cannot join.');
+    const pe = NET.peer = new Wire(PID(NET.code)); netStat('Getting the link ready…');
     pe.on('open', () => { if (NET.peer === pe) { NET.tries = 0; netStat() } });
     pe.on('connection', c => { // a phone counts once it says hi; a third phone is turned away while the second is linked
       c.on('data', d => {
@@ -216,33 +216,28 @@
       });
       const gone = () => { if (NET.conn === c) { NET.conn = null; NET.on = false; netStat() } }; c.on('close', gone); c.on('error', gone);
     });
-    pe.on('disconnected', () => { if (NET.peer === pe && !pe.destroyed) setTimeout(() => { try { if (NET.peer === pe && !pe.destroyed) pe.reconnect() } catch (e) { } }, 2000) });
-    pe.on('error', e => {
-      if (NET.peer !== pe || e.type === 'peer-unavailable') return; netDrop(true);
-      if (e.type === 'unavailable-id' && ++NET.tries > 12) { S.net = { role: 'host', code: mkCode() }; save(); NET.tries = 0 }
-      netStat('Reconnecting…'); setTimeout(() => { if (NET.role === 'host' && !NET.peer && !NET.stop) netHost() }, e.type === 'unavailable-id' ? 4000 : 5000);
-    });
   }
   function joinMsg(h, back) { if (NET.seen && playing) return netStat(h); $('start').hidden = false; $('opts').hidden = true; $('wait').hidden = false; $('load').hidden = true; $('wmsg').textContent = h; $('jback').hidden = !back }
   function netJoin(code) {
     code = String(code).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); if (!code) return; if (NET.role === 'guest' && NET.code === code && NET.peer) return;
     netDrop(); NET.role = 'guest'; NET.code = code; NET.tries = 0; NET.stop = false; NET.seen = false; $('end').hidden = $('inv').hidden = true; joinConnect();
   }
+  const joinNote = () => { if (!NET.seen && NET.role === 'guest' && !NET.on && !NET.stop) NET.tries > 0 ? joinMsg('Game ' + NET.code + ' is not answering yet. Ask the other player to go back to the game screen, and check the code. Still trying… (' + (NET.peer ? NET.peer.note : '') + ')', true) : joinMsg('Joining game ' + NET.code + '…') };
+  setInterval(() => { if (NET.tries > 0) joinNote() }, 2500);
   function joinConnect() {
-    if (NET.role !== 'guest') return; if (!window.Peer) return joinMsg('No internet connection. The phone needs the internet to join a game.', true);
-    if (!NET.seen) joinMsg('Joining game ' + NET.code + '…'); const old = NET.peer; NET.conn = null; NET.on = false; if (old) try { old.destroy() } catch (e) { }
-    const pe = NET.peer = new Peer();
+    if (NET.role !== 'guest') return; if (!Wire.able) return joinMsg('No internet connection. The phone needs the internet to join a game.', true);
+    clearTimeout(NET.slow); joinNote(); const old = NET.peer; NET.conn = null; NET.on = false; if (old) try { old.destroy() } catch (e) { }
+    const pe = NET.peer = new Wire();
     pe.on('open', () => {
-      if (NET.peer !== pe) return; const c = NET.conn = pe.connect(PID(NET.code), { reliable: true });
-      c.on('open', () => { if (NET.conn !== c) return; NET.on = true; NET.tries = 0; tx({ t: 'hi', pid: myPid() }); netStat() });
+      if (NET.peer !== pe) return; const c = NET.conn = pe.connect(PID(NET.code), { reliable: true }); NET.slow = setTimeout(() => { if (NET.conn === c && !NET.on) lost() }, 18000);
+      c.on('open', () => { if (NET.conn !== c) return; clearTimeout(NET.slow); NET.on = true; NET.tries = 0; tx({ t: 'hi', pid: myPid() }); netStat() });
       c.on('data', d => { if (NET.conn === c) got(d) });
       const gone = () => { if (NET.conn === c) lost() }; c.on('close', gone); c.on('error', gone);
     });
-    pe.on('error', e => { if (NET.peer !== pe) return; if (e.type === 'peer-unavailable' && !NET.seen) { NET.stop = true; return joinMsg('No game with the code ' + NET.code + '. Check the code, or the game may have closed.', true) } lost() });
   }
   function lost() {
-    if (NET.role !== 'guest' || NET.stop || NET.lostT) return; NET.on = false; netStat();
-    if (NET.tries < 30) { NET.tries++; NET.lostT = setTimeout(() => { NET.lostT = 0; joinConnect() }, 2500) } else { NET.stop = true; netStat('The link to the other phone was lost. Tap Phone to try again.') }
+    if (NET.role !== 'guest' || NET.stop || NET.lostT) return; NET.on = false; clearTimeout(NET.slow); netStat();
+    if (NET.tries < 30) { NET.tries++; NET.lostT = setTimeout(() => { NET.lostT = 0; joinConnect() }, 2500) } else if (!NET.seen) { NET.stop = true; joinMsg('No game with the code ' + NET.code + '. Check the code, or the game may have closed.', true) } else { NET.stop = true; netStat('The link to the other phone was lost. Tap Phone to try again.') }
   }
   function got(d) {
     if (!d || typeof d !== 'object') return;
@@ -264,7 +259,7 @@
   }
   function netStat(t) {
     const host = NET.role === 'host', you = S.me > 0 ? 'White' : 'Black', them = S.me > 0 ? 'Black' : 'White';
-    $('ist').textContent = t || (!NET.role ? '' : host ? (NET.on ? 'The other phone is linked and plays ' + them + '.' : NET.peer && NET.peer.open ? 'Waiting for the other phone…' : 'Getting the link ready…') : NET.on ? 'Linked to game ' + NET.code + '. You play ' + you + '.' : 'Reconnecting to game ' + NET.code + '…');
+    $('ist').textContent = t || (!NET.role ? '' : host ? (NET.on ? 'The other phone is linked and plays ' + them + '.' : NET.peer && NET.peer.open ? 'Waiting for the other phone… Sent the link? Come back here and keep this screen open.' : 'Getting the link ready…') : NET.on ? 'Linked to game ' + NET.code + '. You play ' + you + '.' : 'Reconnecting to game ' + NET.code + '…');
     $('lkl').textContent = NET.on ? 'Linked' : 'Phone'; $('lkl').classList.toggle('on', NET.on);
     if (playing && !over && S.mode === 'net') hud(G.check() ? 'check' : '');
   }
